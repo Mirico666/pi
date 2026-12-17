@@ -217,7 +217,7 @@ type RunnerEmitResult<TEvent extends RunnerEmitEvent> = TEvent extends { type: "
 		? SessionBeforeForkResult | undefined
 		: TEvent extends { type: "session_before_compact" }
 			? SessionBeforeCompactResult | undefined
-			: TEvent extends { type: "session_before_tree" }
+			: TEvent extends { type: "session_before_tree" } // TEvent 的 type 字段是不是 "session_before_tree"
 				? SessionBeforeTreeResult | undefined
 				: undefined;
 
@@ -1109,19 +1109,24 @@ export class ExtensionRunner {
 	async emit<TEvent extends RunnerEmitEvent>(event: TEvent): Promise<RunnerEmitResult<TEvent>> {
 		const ctx = this.createContext();
 		let result: SessionBeforeEventResult | undefined;
-
+		// 把事件广播给所有订阅插件，串行执行、错误隔离、结果聚合
 		for (const { ext, handlers } of snapshotEventHandlers(this.extensions, event.type)) {
 			for (const handler of handlers) {
 				try {
+					// 结果覆盖
 					const handlerResult = await handler(event, ctx);
 
 					if (this.isSessionBeforeEvent(event) && handlerResult) {
 						result = handlerResult as SessionBeforeEventResult;
 						if (result.cancel) {
+							// 有一个取消就直接返回
 							return result as RunnerEmitResult<TEvent>;
 						}
 					}
 				} catch (err) {
+					/**某个扩展的 handler 抛异常不会中断分发——错误通过 emitError 上报（UI 显示扩展错误），循环继续跑下一个 handler。
+					 * 一个坏扩展不会拖垮整个事件。 
+					 * */
 					const message = err instanceof Error ? err.message : String(err);
 					const stack = err instanceof Error ? err.stack : undefined;
 					this.emitError({
@@ -1133,7 +1138,7 @@ export class ExtensionRunner {
 				}
 			}
 		}
-
+		// 返回最后一个headler执行的结果
 		return result as RunnerEmitResult<TEvent>;
 	}
 

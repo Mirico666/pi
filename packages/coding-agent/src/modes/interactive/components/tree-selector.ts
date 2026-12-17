@@ -106,7 +106,9 @@ interface ToolCallInfo {
 	name: string;
 	arguments: Record<string, unknown>;
 }
-
+/**TreeList 负责把 SessionTreeNode[] 渲染成带缩进/折叠箭头的列表，处理上下移动、搜索过滤、选中高亮。
+ * 可视行数取终端高度的一半（至少 5 行），树太高时内部滚动。 
+ * */
 class TreeList implements Component {
 	private flatNodes: FlatNode[] = [];
 	private filteredNodes: FlatNode[] = [];
@@ -180,7 +182,9 @@ class TreeList implements Component {
 		return this.filteredNodes.length - 1;
 	}
 
-	/** Build the set of entry IDs on the path from root to current leaf */
+	/** Build the set of entry IDs on the path from root to current leaf
+	 * 构建从根节点到当前叶节点路径上的条目 ID 集合
+	 */
 	private buildActivePath(): void {
 		this.activePathIds.clear();
 		if (!this.currentLeafId) return;
@@ -1361,14 +1365,14 @@ export class TreeSelectorComponent extends Container implements Focusable {
 	}
 
 	constructor(
-		tree: SessionTreeNode[],
-		currentLeafId: string | null,
-		terminalHeight: number,
-		onSelect: (entryId: string) => void,
-		onCancel: () => void,
-		onLabelChange?: (entryId: string, label: string | undefined) => void,
-		initialSelectedId?: string,
-		initialFilterMode?: FilterMode,
+		tree: SessionTreeNode[], // 会话树
+		currentLeafId: string | null, // 当前 leaf，用于高亮"你在这里"  
+		terminalHeight: number, // 终端高度 
+		onSelect: (entryId: string) => void, // 回车选中
+		onCancel: () => void, // Esc
+		onLabelChange?: (entryId: string, label: string | undefined) => void, // 标签编辑 → appendLabelChange
+		initialSelectedId?: string, // 重开时恢复上次选中项
+		initialFilterMode?: FilterMode, // 过滤模式（如只显示 user 消息）
 	) {
 		super();
 
@@ -1387,6 +1391,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
 
 		this.labelInputContainer = new Container();
 
+		/**边框 → 标题 "Session Tree" → 键位提示 → 搜索行 → 树列表 → 标签输入区 → 边框。SearchLine 和 TreeList 联动，输入即过滤。 */
 		this.addChild(new Spacer(1));
 		this.addChild(new DynamicBorder());
 		this.addChild(new Text(theme.bold("  Session Tree"), 1, 0));

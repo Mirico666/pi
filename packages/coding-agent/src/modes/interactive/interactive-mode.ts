@@ -660,6 +660,7 @@ export class InteractiveMode {
 	private signalCleanupHandlers: Array<() => void> = [];
 
 	// Track if editor is in bash mode (text starts with !)
+	// 追踪编辑器是否处于 bash 模式（文本以 ! 开头）
 	private isBashMode = false;
 
 	// Track current bash execution component
@@ -1263,11 +1264,13 @@ export class InteractiveMode {
 		this.fdPath = fdPath;
 
 		// Enable the remaining input handlers only after managed-tool setup completes.
+		// 仅在托管工具设置完成后，才启用其余的输入处理程序。
 		this.setupKeyHandlers();
 		this.setupEditorSubmitHandler();
 		this.ui.requestRender();
 
 		// Initialize extensions first so resources are shown before messages
+		// 先初始化扩展，以便在消息显示之前先呈现资源。
 		await this.rebindCurrentSession();
 
 		// Render initial messages AFTER showing loaded resources
@@ -2196,6 +2199,7 @@ export class InteractiveMode {
 
 	/**
 	 * Initialize the extension system with TUI-based UI context.
+	 * 使用基于 TUI 的界面上下文初始化扩展系统。
 	 */
 	private async bindCurrentSessionExtensions(): Promise<void> {
 		const uiContext = this.createExtensionUIContext();
@@ -3317,17 +3321,19 @@ export class InteractiveMode {
 		// Set up handlers on defaultEditor - they use this.editor for text access
 		// so they work correctly regardless of which editor is active
 		this.defaultEditor.onEscape = () => {
-			if (this.session.isStreaming) {
-				this.restoreQueuedMessagesToEditor({ abort: true });
-			} else if (this.session.isBashRunning) {
+			if (this.session.isStreaming) { // 模型正在输出回答
+				this.restoreQueuedMessagesToEditor({ abort: true }); // 中止生成，把排队消息还原到编辑器
+			} else if (this.session.isBashRunning) { // 已经在跑bash命令
 				this.session.abortBash();
-			} else if (this.isBashMode) {
+			} else if (this.isBashMode) { // 正在输入bash命令
+				// 清空编辑器 + 退出 bash 模式 + 边框恢复原色
 				this.editor.setText("");
 				this.isBashMode = false;
 				this.updateEditorBorderColor();
-			} else if (!this.editor.getText().trim()) {
+			} else if (!this.editor.getText().trim()) { // 编辑框什么都没有
 				// Double-escape with empty editor triggers /tree, /fork, or nothing based on setting
-				const action = this.settingsManager.getDoubleEscapeAction();
+				// 在编辑器为空时连续按两次 Esc 键，会根据设置触发 /tree、/fork 或不执行任何操作。
+				const action = this.settingsManager.getDoubleEscapeAction(); // 默认为tree
 				if (action !== "none") {
 					const now = Date.now();
 					if (now - this.lastEscapeTime < 500) {
@@ -4828,6 +4834,9 @@ export class InteractiveMode {
 
 		// Alt+Enter queues a follow-up message (waits until agent finishes)
 		// This handles extension commands (execute immediately), prompt template expansion, and queueing
+
+		// Alt+Enter 可将后续消息加入队列（等待代理完成当前任务后再执行）
+		// 此功能涵盖扩展命令（立即执行）、提示词模板展开以及消息排队处理
 		if (this.session.isStreaming) {
 			this.editor.addToHistory?.(text);
 			this.editor.setText("");
@@ -5228,18 +5237,19 @@ export class InteractiveMode {
 	): void {
 		const token = {};
 		let dispose: (() => void) | undefined;
-		const done = () => {
+		const done = () => { // ② 选择器结束时调用
 			dispose?.();
-			if (this.activeSelectorToken !== token) return;
+			if (this.activeSelectorToken !== token) return; // // ③ 过期回调直接忽略
 			this.activeSelectorToken = undefined;
 			this.activeSelectorDispose = undefined;
 			// The editor missed invalidations while the selector replaced it, such as a theme change.
+			// 在选择器执行替换操作（例如主题变更）时，编辑器未能触发相应的失效更新。
 			this.editor.invalidate();
 			this.editorContainer.clear();
 			this.editorContainer.addChild(this.editor);
 			this.ui.setFocus(this.editor);
 		};
-		const created = create(done);
+		const created = create(done); // ⑤ 让调用方造组件
 		dispose = created.dispose;
 		this.disposeActiveSelector();
 		this.activeSelectorToken = token;
@@ -5922,16 +5932,20 @@ export class InteractiveMode {
 				tree,
 				realLeafId,
 				this.ui.terminal.rows,
+				// 回车选中后的回调函数
 				async (entryId) => {
 					// Selecting the current leaf is a no-op (already there), unless it is a user or custom message,
 					// which moves the leaf to its parent.
+					// 选中当前叶节点属于无操作（因为本已处于选中状态），但若该节点属于用户消息或自定义消息，
+					// 则会将该叶节点移动至其父节点。
 					const entry = this.sessionManager.getEntry(entryId);
 					if (
 						entryId === this.sessionManager.getLeafId() &&
 						entry &&
 						resolveTreeNavigationTarget(entry).newLeafId === entryId
 					) {
-						done();
+						// 如果选择的就是叶子结点，而且不是用户消息或者扩展工具的消息，不生效
+						done(); // 返回编辑器
 						this.showStatus("Already at this point");
 						return;
 					}
@@ -5944,6 +5958,7 @@ export class InteractiveMode {
 					let customInstructions: string | undefined;
 
 					// Check if we should skip the prompt (user preference to always default to no summary)
+					// 检查是否应跳过提示（用户偏好：默认不生成摘要）
 					if (!this.settingsManager.getBranchSummarySkipPrompt()) {
 						while (true) {
 							const summaryChoice = await this.showExtensionSelector("Summarize branch?", [
@@ -5974,12 +5989,14 @@ export class InteractiveMode {
 					}
 
 					// The user committed to navigating: stop the active response first.
+					// 用户已发起导航操作：请先停止当前的响应。
 					if (this.session.isStreaming) {
 						this.restoreQueuedMessagesToEditor();
 						await this.session.abort();
 					}
 
 					// Recheck after the dialogs and streaming abort, before replacing another operation's UI.
+					// 在对话框和流式传输终止后进行复核，然后再替换其他操作的界面。
 					if (this.session.isCompacting) {
 						this.showError(
 							"Wait for the current compaction or tree navigation to finish before navigating the session tree.",
@@ -5988,15 +6005,16 @@ export class InteractiveMode {
 					}
 
 					// Set up escape handler and status indicator if summarizing
+					// 若进行摘要总结，则设置退出处理程序及状态指示器
 					let showingSummaryIndicator = false;
 					const originalOnEscape = this.defaultEditor.onEscape;
 
 					if (wantsSummary) {
 						this.defaultEditor.onEscape = () => {
-							this.session.abortBranchSummary();
+							this.session.abortBranchSummary(); // 重绑 Esc 为"中止摘要"
 						};
 						this.chatContainer.addChild(new Spacer(1));
-						this.showStatusIndicator(new BranchSummaryStatusIndicator(this.ui));
+						this.showStatusIndicator(new BranchSummaryStatusIndicator(this.ui));// 状态栏显示进度指示器
 						showingSummaryIndicator = true;
 						this.ui.requestRender();
 					}

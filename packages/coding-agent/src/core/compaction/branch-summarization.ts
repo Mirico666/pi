@@ -128,6 +128,7 @@ export function collectEntriesForBranchSummary(
 	const newLeafPath = newLeafId === null ? [] : session.getBranch(newLeafId);
 
 	// newLeafPath is root-first, so iterate backwards to find deepest common ancestor
+	// newLeafPath 是从根节点开始的，因此需反向遍历，以找到最深的公共祖先。
 	let commonAncestorId: string | null = null;
 	for (let i = newLeafPath.length - 1; i >= 0; i--) {
 		if (oldPath.has(newLeafPath[i].id)) {
@@ -148,6 +149,7 @@ export function collectEntriesForBranchSummary(
 	}
 
 	// Reverse to get chronological order
+	// 反转以获取按时间顺序的排列
 	entries.reverse();
 
 	return { entries, commonAncestorId };

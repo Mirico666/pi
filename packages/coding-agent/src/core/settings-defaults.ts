@@ -40,7 +40,7 @@ export const SETTINGS_DEFAULTS = {
 		autoResize: true,
 		blockImages: false,
 	},
-	doubleEscapeAction: "tree",
+	doubleEscapeAction: "tree", // 连续按两次 Esc 键，默认触发/tree。
 	treeFilterMode: "default",
 	editorPaddingX: 0,
 	outputPad: 1,

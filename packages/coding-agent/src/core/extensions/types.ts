@@ -1450,7 +1450,7 @@ export function isToolCallEventType(toolName: string, event: ToolCallEvent): boo
 	return event.toolName === toolName;
 }
 
-/** Union of all event types */
+/** Union of all event types 所有扩展事件里，排除掉有专用 emit 方法的，剩下的归通用 emit() 管*/
 export type ExtensionEvent =
 	| ProjectTrustEvent
 	| ResourcesDiscoverEvent

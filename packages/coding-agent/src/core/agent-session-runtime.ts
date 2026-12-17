@@ -294,6 +294,7 @@ export class AgentSessionRuntime {
 		return { cancelled: false };
 	}
 
+	// 从某个分叉点开辟新的会话
 	async fork(
 		entryId: string,
 		options?: { position?: "before" | "at"; withSession?: (ctx: ReplacedSessionContext) => Promise<void> },
@@ -311,9 +312,10 @@ export class AgentSessionRuntime {
 			throw new Error("Invalid entry ID for forking");
 		}
 
-		if (position === "at") {
+		if (position === "at") {// 分叉点包含选中条目本身，对条目类型没有限制。
 			targetLeafId = selectedEntry.id;
 		} else {
+			// "回到这条消息发送前的状态，原话还给你重新编辑"——新会话不包含这条消息及其后的内容。
 			if (selectedEntry.type !== "message" || selectedEntry.message.role !== "user") {
 				throw new Error("Invalid entry ID for forking");
 			}

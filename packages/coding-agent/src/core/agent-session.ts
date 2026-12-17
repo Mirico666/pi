@@ -4204,7 +4204,11 @@ export class AgentSession {
 	/**
 	 * Navigate to a different node in the session tree.
 	 * Unlike fork() which creates a new session file, this stays in the same file.
+	 * 
+	 * 在会话树中跳转至另一个节点。 
+	 * 与会创建新会话文件的 fork() 不同，此操​​作仍保留在同一个文件中。
 	 *
+	 * 跳转会话树
 	 * @param targetId The entry ID to navigate to
 	 * @param options.summarize Whether user wants to summarize abandoned branch
 	 * @param options.customInstructions Custom instructions for summarizer
@@ -4213,9 +4217,28 @@ export class AgentSession {
 	 * @returns Result with editorText (if user message) and cancelled status
 	 */
 	async navigateTree(
+		/**targetId: string,                          // 用户在 /tree 里选中的条目 id  
+			options: {  
+				summarize?: boolean;                   // 是否摘要被放弃的分支  
+				customInstructions?: string;           // 摘要的自定义指令  
+				replaceInstructions?: boolean;         // 自定义指令是否替换默认 prompt  
+				label?: string;                        // 给摘要/目标条目打标签  
+			}
+		 */
 		targetId: string,
 		options: { summarize?: boolean; customInstructions?: string; replaceInstructions?: boolean; label?: string } = {},
 	): Promise<{ editorText?: string; cancelled: boolean; aborted?: boolean; summaryEntry?: BranchSummaryEntry }> {
+		/**
+		 * Promise<{  
+			editorText?: string;                       // 选中 user/custom 消息时，放回编辑器的文本  
+			cancelled: boolean;                        // 被扩展取消  
+			aborted?: boolean;                         // 摘要生成被用户 Esc 中止  
+			summaryEntry?: BranchSummaryEntry;         // 生成的摘要条目  
+		}>
+		 */
+		/**流式响应或压缩进行中时禁止跳转——leaf 移动会改变上下文，和正在跑的请求冲突。
+		 * UI 层在调用前还会先 session.abort() 停掉正在生成的响应。 
+		 * */
 		if (this.isStreaming || this._promptPreflightCount > 0) {
 			throw new Error("Wait for the current response to finish before navigating the session tree.");
 		}
@@ -4234,6 +4257,8 @@ export class AgentSession {
 
 		// No-op only when the selected entry is the leaf and stays the leaf. A user or custom message at the
 		// leaf moves it to the parent; one whose parent is the leaf still returns its text for the editor.
+		// 仅当所选条目为叶节点且保持为叶节点时，不执行任何操作（No-op）。若在叶节点处出现用户消息或自定义消息，该条目会向上移动至其父节点；
+		// 而对于父节点为叶节点的条目，系统仍会返回其文本供编辑器使用。
 		if (targetId === oldLeafId && newLeafId === targetId) {
 			return { cancelled: false };
 		}
@@ -4245,6 +4270,8 @@ export class AgentSession {
 
 		// Collect entries to summarize (from old leaf to the common ancestor with the new leaf). A selected
 		// user or custom message leaves the context too, so it is summarized with the rest of the branch.
+		// 收集待汇总的条目（从旧叶节点一直到与新叶节点的公共祖先）。选定的用户消息或自定义消息也会脱离当前的上下文，
+		// 因此它们会与该分支中的其余内容一并被汇总。
 		const { entries: entriesToSummarize, commonAncestorId } = collectEntriesForBranchSummary(
 			this.sessionManager,
 			oldLeafId,
@@ -4252,6 +4279,7 @@ export class AgentSession {
 		);
 
 		// Prepare event data - mutable so extensions can override
+		// 准备事件数据——设为可变，以便扩展程序能够进行覆盖
 		let customInstructions = options.customInstructions;
 		let replaceInstructions = options.replaceInstructions;
 		let label = options.label;
@@ -4268,6 +4296,7 @@ export class AgentSession {
 		};
 
 		// Set up abort controller for summarization
+		// 为摘要生成设置中止控制器
 		const abortController = new AbortController();
 		this._branchSummaryAbortController = abortController;
 
@@ -4275,7 +4304,8 @@ export class AgentSession {
 			let extensionSummary: { summary: string; details?: unknown; usage?: Usage } | undefined;
 			let fromExtension = false;
 
-			// Emit session_before_tree event
+			// Emit session_before_tree event 触发 session_before_tree 事件
+			// 先检查有没有插件注册了 session_before_tree 处理器——没有就整块跳过，避免无谓的事件分发开销。
 			if (this._extensionRunner.hasHandlers("session_before_tree")) {
 				const result = (await this._extensionRunner.emit({
 					type: "session_before_tree",
