@@ -499,9 +499,13 @@ export class AgentSession {
 	 * Tools of the restored or reloaded loadout that are not registered yet, such as tools of MCP
 	 * servers that are still connecting. They are activated when they are registered, and dropped when
 	 * `setActiveToolsByName()` deactivates a tool of that loadout or the next agent run starts.
+	 * * 尚未注册的“已恢复”或“已重新加载”的配置（loadout）中的工具（例如 MCP 工具）
+	 * 以及尚处于连接过程中的服务器。这些工具在完成​​注册后即被激活；
+	 * 当 `setActiveToolsByName()` 停用该配置中的某个工具，或者下一次 Agent 运行周期开始时，这些工具便会被移除。
 	 */
 	private _pendingToolNames = new Set<string>();
-	/** The restored or reloaded loadout that `_pendingToolNames` belongs to. */
+	/** The restored or reloaded loadout that `_pendingToolNames` belongs to. 
+	 * `_pendingToolNames` 所属的已恢复或已重新加载的装备配置。*/
 	private _restoredToolNames = new Set<string>();
 	private _usesDefaultTools: boolean;
 	private _defaultToolModifiers: string[];
@@ -528,7 +532,8 @@ export class AgentSession {
 	private _modelRuntime: ModelRuntime;
 	private _cacheWarmer?: Pick<CacheWarmer, "cancel" | "status" | "onAgentSettled" | "onModeChanged" | "onWarmed">;
 
-	// Tool registry for extension getTools/setTools
+	// Tool registry for extension getTools/setTools 
+	// 用于扩展的工具注册表（getTools/setTools）
 	private _toolRegistry: Map<string, AgentTool> = new Map();
 	/** Created on the first `ctx.executeTool()` call. */
 	private _nestedToolCalls: NestedToolCallRunner | undefined;
@@ -1025,8 +1030,16 @@ export class AgentSession {
 
 	private _refreshFinalizedContext(): void {
 		const projection = this.sessionManager.buildSessionProjection();
+		/**
+		 * {  
+			entries: [ {sourceEntry: e1, messages: []}, {sourceEntry: e4, messages: [摘要]}, ... ],
+			messages: [ 摘要msg, user"继续", assistant, custom搜索结果, user"换成归并排序" ],
+			thinkingLevel: "high",  
+			model: { provider: "anthropic", modelId: "claude-sonnet-4" },  
+			}
+		 */
 		for (const entry of projection.entries) {
-			for (const message of entry.messages) this._entryIdsByMessage.set(message, entry.sourceEntry.id);
+			for (const message of entry.messages) this._entryIdsByMessage.set(message, entry.sourceEntry.id); // 内存消息对象 → 磁盘条目 id
 		}
 		this.agent.state.messages = projection.messages;
 	}
@@ -1663,6 +1676,7 @@ export class AgentSession {
 	private _setActiveTools(toolNames: string[]): void {
 		const tools = this._applyToolLoadout(toolNames);
 		for (const tool of tools) this._pendingToolNames.delete(tool.name);
+		// 重构系统提示词
 		this._rebuildSystemPrompt(tools.map((tool) => tool.name));
 	}
 
@@ -1672,7 +1686,9 @@ export class AgentSession {
 	 */
 	private _isAllowedTool(name: string): boolean {
 		if (this._excludedTools?.(name)) return false;
+		// 没有白名单或者有白名单且在里面
 		if (!this._allowedTools || this._allowedTools(name)) return true;
+		// 是mcp工具且白名单不过滤mcp工具
 		return !this._allowlistFiltersMcp && isMcpToolName(name);
 	}
 
@@ -1710,6 +1726,9 @@ export class AgentSession {
 	 *
 	 * The active tools are a set: tools that stay active keep their current order and newly active
 	 * ones are appended, so reordering the same names does not change the prompt (#11495).
+	 * 
+	 * 活跃工具构成一个集合：已处于活跃状态的工具会保持其原有顺序，新激活的工具则会被追加到末尾；
+	 * 因此，即便调整相同名称工具的顺序，也不会改变提示符（#11495）。
 	 */
 	private _applyToolLoadout(toolNames: string[]): AgentTool[] {
 		const requested = new Set(toolNames);
@@ -1848,11 +1867,11 @@ export class AgentSession {
 		}
 
 		const loaderSystemPrompt = this._resourceLoader.getSystemPrompt();
-		const loaderAppendSystemPrompt = this._resourceLoader.getAppendSystemPrompt();
+		const loaderAppendSystemPrompt = this._resourceLoader.getAppendSystemPrompt(); // 默认 prompt 之后拼接的补充内容
 		const appendSystemPrompt = loaderAppendSystemPrompt.length > 0 ? loaderAppendSystemPrompt.join("\n\n") : "";
 		const loadedSkills = this._resourceLoader.getSkills().skills;
 		const loadedContextFiles = this._resourceLoader.getAgentsFiles().agentsFiles;
-
+		// 工具集变了 → 重存 prompt 原料快照
 		this._baseSystemPromptOptions = normalizeBuildSystemPromptOptions({
 			cwd: this._cwd,
 			skills: loadedSkills,
@@ -1949,6 +1968,9 @@ export class AgentSession {
 	 * Restore the active tool loadout declared by the session transcript, if it declares one.
 	 * Tools reachable only from other tools are never declared, but they do not depend on the active
 	 * set, so the transcript's declarations are the whole loadout.
+	 * 
+	 * 若会话记录中指定了当前启用的工具集，则将其恢复。 
+	 * 那些仅能通过其他工具访问的工具，不会出现在此类声明中；但由于它们并不依赖于当前启用的工具集，因此会话记录中的声明即构成了完整的工具集。
 	 * @param modifiers `+name`/`-name` entries applied to the restored loadout.
 	 */
 	private _restoreToolsFromTranscript(modifiers: readonly string[] = []): void {
@@ -1969,18 +1991,26 @@ export class AgentSession {
 		);
 		// Extension tools the branch never mentioned were registered after it recorded its loadout, so
 		// they are activated like newly registered tools. Built-in tools follow `defaultTools` instead.
+
+		// 分支中未曾提及的扩展工具是在记录其配置方案（loadout）之后才注册的，因此
+		// 它们会像新注册的工具一样被激活。而内置工具则遵循 `defaultTools` 的设定。
 		const newTools = [...this._toolRegistry.keys()].filter(
 			(name) =>
 				!mentioned.has(name) && !this._baseToolDefinitions.has(name) && this._isActivatedOnRegistration(name),
 		);
 		// The recorded loadout plus the new tools, with `--tools +name`/`-name` applied.
+		// 记录的装备配置加上新工具，并应用了 `--tools +name`/`-name`。
 		const names = applyToolModifiers(
 			[...getCurrentTools(systemMessages).map((tool) => tool.name), ...newTools],
 			modifiers,
-		);
+		); // 现在所有已经激活的工具
 		// Recorded tools that are not registered yet, such as MCP tools of servers still connecting, are
 		// activated when they register. Excluded tools never register, so they are not kept pending.
-		this._pendingToolNames = new Set(names.filter((name) => this._isAllowedTool(name)));
+
+		// 尚未注册的已记录工具（例如来自仍在连接过程中的服务器的 MCP 工具）会在注册时被激活。 
+		// 被排除的工具永远不会进行注册，因此它们不会处于待处理状态。
+		this._pendingToolNames = new Set(names.filter((name) => this._isAllowedTool(name))); // 现在所有已激活工具里面允许用的工具
+		// 之前可以用的工具
 		this._restoredToolNames = new Set(
 			applyToolModifiers(
 				getCurrentTools(systemMessages).map((tool) => tool.name),
@@ -3839,13 +3869,17 @@ export class AgentSession {
 		this._setActiveTools([...new Set(nextActiveToolNames)]);
 	}
 
-	/** Whether activating the tool declares it to the model. */
+	/** Whether activating the tool declares it to the model.
+	 * 激活该工具是否会将其告知模型。
+	 */
 	private _isDeclarable(name: string): boolean {
 		const exposure = this._getToolExposure(name);
 		return exposure === "direct" || exposure === "model-only";
 	}
 
-	/** Whether registering the tool activates it, which declares it to the model. */
+	/** Whether registering the tool activates it, which declares it to the model. 
+	 * 注册工具是否会将其激活，从而使其对模型可见。
+	*/
 	private _isActivatedOnRegistration(name: string): boolean {
 		return this._isDeclarable(name) && this._toolDefinitions.get(name)?.definition.defaultActive !== false;
 	}
@@ -4400,11 +4434,12 @@ export class AgentSession {
 				this.sessionManager.appendLabelChange(targetId, label);
 			}
 
-			// Update finalized context from the canonical session projection.
+			// Update finalized context from the canonical session projection. 根据规范会话投影更新已定稿的上下文。
 			this._refreshFinalizedContext();
-			this._restoreToolsFromTranscript();
+			this._restoreToolsFromTranscript(); // 从会话记录里恢复"当前激活工具集"
 
 			// The selected context is installed; session_tree handlers may now prompt or navigate again.
+			// 所选上下文已安装；session_tree 处理程序现在可以再次发起提示或执行导航。
 			this._branchSummaryAbortController = undefined;
 			await this._extensionRunner.emit({
 				type: "session_tree",
@@ -4419,6 +4454,7 @@ export class AgentSession {
 			return { editorText, cancelled: false, summaryEntry };
 		} finally {
 			// A navigation started from session_tree owns the controller now; do not clear it.
+			// 由 session_tree 发起的导航现已接管了控制器；请勿将其清除。并发只释放自己拥有的资源
 			if (this._branchSummaryAbortController === abortController) {
 				this._branchSummaryAbortController = undefined;
 			}

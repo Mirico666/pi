@@ -679,11 +679,31 @@ export function projectContextEntry(entry: SessionEntry, edit: ContextEditEntry 
 		) {
 			return message;
 		}
+		/**{  
+			 "role": "assistant",  
+			"content": [  
+				{ "type": "thinking", "thinking": "用户要排序，先想用什么算法..." },  
+				{ "type": "text", "text": "我来用快排实现，先看一下现有代码：" },  
+				{ "type": "toolCall", "id": "call_1", "name": "read", "arguments": { "path": "sort.ts" } },  
+				{ "type": "toolCall", "id": "call_2", "name": "read", "arguments": { "path": "utils.ts" } }  
+			]  
+			} 
+		*/
+		/**比如 read 工具读了一个含截图的文件，结果里既有文本又有图片——数组才能装下混合内容。
+		 * {  
+			"role": "toolResult",  
+			"toolCallId": "call_1",  
+			"content": [  
+				{ "type": "text", "text": "文件内容：export function quickSort..." },  
+				{ "type": "image", "data": "base64...", "mimeType": "image/png" }  
+			]  
+			}
+		 */
 		const content =
 			(message.role === "assistant" || message.role === "toolResult") && typeof replacement.content === "string"
 				? [{ type: "text" as const, text: replacement.content }]
 				: replacement.content;
-		return { ...message, content } as AgentMessage;
+		return { ...message, content } as AgentMessage; // 复制整条消息，只换 content，断言成 AgentMessage 返回
 	});
 }
 
@@ -706,6 +726,8 @@ export function buildSessionProjection(
 			// buildContextEntries() may retain an older compaction entry because its
 			// raw ID lies inside the newest retained range. Only the newest compaction
 			// at index zero contributes a checkpoint and summary.
+			// buildContextEntries() 可能会保留一个较旧的压缩条目，因为其原始 ID 位于最新保留范围内。
+			// 只有索引为 0 的最新压缩条目才会贡献检查点和摘要。
 			messages:
 				sourceEntry.type === "compaction" && index > 0
 					? []

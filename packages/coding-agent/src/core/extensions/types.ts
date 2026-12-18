@@ -608,7 +608,9 @@ export interface ToolLoadout {
 
 /** Changes {@link ToolDefinition.prepareLoadout} makes to what the model sees. */
 export interface ToolLoadoutChanges {
-	/** Model-facing descriptions of declared tools, by tool name. */
+	/** Model-facing descriptions of declared tools, by tool name. 
+	 * 按工具名称排列的、面向模型的已声明工具描述。
+	*/
 	descriptions?: Readonly<Record<string, string>>;
 	/**
 	 * Declared tools whose declarations requests leave out. They stay active and callable, and the
@@ -649,6 +651,7 @@ export interface ToolDefinition<TParams extends TSchema = TSchema, TDetails = un
 
 	/**
 	 * How the model reaches the tool. Default: `"direct"`. See {@link ToolExposure}.
+	 * 模型访问工具的方式。默认值：`"direct"`。
 	 */
 	exposure?: ToolExposure;
 
@@ -673,6 +676,10 @@ export interface ToolDefinition<TParams extends TSchema = TSchema, TDetails = un
 	 * Whether registering the tool activates it. Default: `true` for `direct` and `model-only` tools;
 	 * other exposures are never activated on registration. A tool with `defaultActive: false` is
 	 * activated by naming it in `--tools` or the `defaultTools` setting, or with `setActiveTools()`.
+	 * 
+	 * 注册工具时是否将其激活。默认值：对于 `direct` 和 `model-only` 类型的工具，该值为 `true`；
+     * 其他类型的工具在注册时不会被激活。若工具设置了 `defaultActive: false`，
+     * 则需通过在 `--tools` 参数或 `defaultTools` 配置项中指定其名称，或者调用 `setActiveTools()` 方法，才能将其激活。
 	 */
 	defaultActive?: boolean;
 
@@ -680,6 +687,9 @@ export interface ToolDefinition<TParams extends TSchema = TSchema, TDetails = un
 	 * Adjust how the loadout is presented to the model while this tool is active. Called whenever
 	 * the active tools change. Tools that orchestrate other tools use it, for example to list the
 	 * callable tools in their own description.
+	 * 
+	 * 在此工具处于激活状态时，调整向模型呈现“工具集”（loadout）的方式。每当激活的工具发生变更时，系统便会调用此方法。
+	 * 对于那些负责统筹其他工具的工具而言，该方法尤为有用——例如，它们可以在自身的描述中列出可调用的工具。
 	 */
 	prepareLoadout?: (loadout: ToolLoadout) => ToolLoadoutChanges | undefined;
 
@@ -896,7 +906,9 @@ export interface SessionBeforeTreeEvent {
 	signal: AbortSignal;
 }
 
-/** Fired after navigating in the session tree */
+/** Fired after navigating in the session tree 
+ * 在会话树中导航后触发
+*/
 export interface SessionTreeEvent {
 	type: "session_tree";
 	newLeafId: string | null;

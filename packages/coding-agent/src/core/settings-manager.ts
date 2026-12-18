@@ -108,6 +108,9 @@ export function getToolListError(entries: readonly string[]): string | undefined
 /**
  * Apply the `+name` and `-name` entries of `entries` to `base` in order: `+name` adds a tool and
  * `-name` removes one. Other entries are ignored.
+ * 
+ * * 按照顺序将 `entries` 中的 `+name` 和 `-name` 条目应用到 `base` 上：`+name` 用于添加工具，
+ * `-name` 用于移除工具。其他条目将被忽略。
  */
 export function applyToolModifiers(base: readonly string[], entries: readonly string[]): string[] {
 	const tools = [...base];
