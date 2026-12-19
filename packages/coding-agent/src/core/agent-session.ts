@@ -1038,6 +1038,8 @@ export class AgentSession {
 			model: { provider: "anthropic", modelId: "claude-sonnet-4" },  
 			}
 		 */
+		// this._entryIdsByMessage存的是"消息对象 → 来源条目 id"的弱引用映射；旧分支的映射不用清——WeakMap 的 key 随消息对象被 GC 一起带走，
+		// 而新投影的消息是全新对象，也不会误命中旧条目。
 		for (const entry of projection.entries) {
 			for (const message of entry.messages) this._entryIdsByMessage.set(message, entry.sourceEntry.id); // 内存消息对象 → 磁盘条目 id
 		}
@@ -2681,11 +2683,14 @@ export class AgentSession {
 	/**
 	 * Clear all queued messages and return them.
 	 * Useful for restoring to editor when user aborts.
+	 * 
+	 * 清除所有已排队的消息并将其返回。 
+	 * 在用户中止操作时，可用于将状态恢复至编辑器。
 	 * @returns Object with steering and followUp arrays
 	 */
 	clearQueue(): { steering: string[]; followUp: string[] } {
-		const steering = [...this._steeringMessages];
-		const followUp = [...this._followUpMessages];
+		const steering = [...this._steeringMessages]; // 插队纠偏的待发文本, 为的是当前正在处理的消息
+		const followUp = [...this._followUpMessages]; // 排队等下轮的待发文本
 		this._steeringMessages = [];
 		this._followUpMessages = [];
 		this.agent.clearAllQueues();
@@ -2698,12 +2703,16 @@ export class AgentSession {
 		return this._steeringMessages.length + this._followUpMessages.length;
 	}
 
-	/** Get pending steering messages (read-only) */
+	/** Get pending steering messages (read-only) 
+	 * 获取待处理的转向消息（只读）
+	*/
 	getSteeringMessages(): readonly string[] {
 		return this._steeringMessages;
 	}
 
-	/** Get pending follow-up messages (read-only) */
+	/** Get pending follow-up messages (read-only) 
+	 * 获取待处理的后续消息（只读）
+	*/
 	getFollowUpMessages(): readonly string[] {
 		return this._followUpMessages;
 	}
@@ -2714,6 +2723,7 @@ export class AgentSession {
 
 	/**
 	 * Abort current operation and wait for agent to become idle.
+	 * 中止当前操作，并等待代理进入空闲状态。
 	 */
 	async abort(): Promise<void> {
 		if (this._isAgentRunActive) {
@@ -3529,27 +3539,28 @@ export class AgentSession {
 
 	async bindExtensions(bindings: ExtensionBindings): Promise<void> {
 		if (bindings.uiContext !== undefined) {
-			this._extensionUIContext = bindings.uiContext;
+			this._extensionUIContext = bindings.uiContext; // 扩展的 UI 操作接口（编辑器、状态栏、选择器）
 		}
 		if (bindings.mode !== undefined) {
-			this._extensionMode = bindings.mode;
+			this._extensionMode = bindings.mode; // 运行模式 "tui"/"print" 等，默认 "print"——决定扩展能用哪些 UI 能力
 		}
 		if (bindings.commandContextActions !== undefined) {
-			this._extensionCommandContextActions = bindings.commandContextActions;
+			this._extensionCommandContextActions = bindings.commandContextActions; // 扩展可调用的会话命令
 		}
 		if (bindings.abortHandler !== undefined) {
-			this._extensionAbortHandler = bindings.abortHandler;
+			this._extensionAbortHandler = bindings.abortHandler; // 扩展触发 abort 时的 UI 收尾（恢复排队消息到编辑器）
 		}
 		if (bindings.shutdownHandler !== undefined) {
-			this._extensionShutdownHandler = bindings.shutdownHandler;
+			this._extensionShutdownHandler = bindings.shutdownHandler; // 扩展请求关闭时的处理
 		}
 		if (bindings.onError !== undefined) {
-			this._extensionErrorListener = bindings.onError;
+			this._extensionErrorListener = bindings.onError; // 扩展错误 → UI 展示
 		}
 
 		this._extensionsBound = true;
 		this._applyExtensionBindings(this._extensionRunner);
 		await this._extensionRunner.emit(this._sessionStartEvent);
+		// session_start 后检查：有没有扩展声明了 MCP server 但没人处理——未接管的 server 报诊断，提醒用户配置缺失。
 		this._extensionRunner.reportUnhandledMcpServers();
 		await this.extendResourcesFromExtensions(this._sessionStartEvent.reason === "reload" ? "reload" : "startup");
 	}
@@ -4291,6 +4302,7 @@ export class AgentSession {
 
 		// No-op only when the selected entry is the leaf and stays the leaf. A user or custom message at the
 		// leaf moves it to the parent; one whose parent is the leaf still returns its text for the editor.
+
 		// 仅当所选条目为叶节点且保持为叶节点时，不执行任何操作（No-op）。若在叶节点处出现用户消息或自定义消息，该条目会向上移动至其父节点；
 		// 而对于父节点为叶节点的条目，系统仍会返回其文本供编辑器使用。
 		if (targetId === oldLeafId && newLeafId === targetId) {
@@ -4298,12 +4310,15 @@ export class AgentSession {
 		}
 
 		// Model required for summarization
+
+		// 要摘要但没模型 → 直接抛错，不进入后续流程。
 		if (options.summarize && !this.model) {
 			throw new Error("No model available for summarization");
 		}
 
 		// Collect entries to summarize (from old leaf to the common ancestor with the new leaf). A selected
 		// user or custom message leaves the context too, so it is summarized with the rest of the branch.
+
 		// 收集待汇总的条目（从旧叶节点一直到与新叶节点的公共祖先）。选定的用户消息或自定义消息也会脱离当前的上下文，
 		// 因此它们会与该分支中的其余内容一并被汇总。
 		const { entries: entriesToSummarize, commonAncestorId } = collectEntriesForBranchSummary(
@@ -4372,9 +4387,11 @@ export class AgentSession {
 			let summaryText: string | undefined;
 			let summaryDetails: unknown;
 			let summaryUsage: Usage | undefined;
+			// 用户要摘要 + 确实有被放弃的条目 + 扩展没代写
 			if (options.summarize && entriesToSummarize.length > 0 && !extensionSummary) {
 				const signal = abortController.signal;
 				const branchSummarySettings = this.settingsManager.getBranchSummarySettings();
+				// 生成摘要
 				const result = await generateBranchSummary(entriesToSummarize, {
 					...(await this._getSummarizationRequestAuth(this.model!, signal)),
 					signal,
@@ -4398,6 +4415,7 @@ export class AgentSession {
 					modifiedFiles: result.modifiedFiles || [],
 				};
 			} else if (extensionSummary) {
+				// 插件已经代写摘要
 				summaryText = extensionSummary.summary;
 				summaryDetails = extensionSummary.details;
 				summaryUsage = extensionSummary.usage;
@@ -4405,9 +4423,14 @@ export class AgentSession {
 
 			// Switch leaf (with or without summary)
 			// Summary is attached at the navigation target position (newLeafId), not the old branch
+
+			// 切换叶节点（含或不含摘要）
+			// 摘要附加在导航目标位置（newLeafId）处，而非原分支上
+			// 注意摘要挂在新位置而不是旧分支末尾——它属于"新分支的起点"，旧分支保持原样留在文件里。
 			let summaryEntry: BranchSummaryEntry | undefined;
 			if (summaryText) {
 				// Create summary at target position (can be null for root)
+				// 在目标位置创建摘要（若为根节点，则可为 null）
 				const summaryId = this.sessionManager.branchWithSummary(
 					newLeafId,
 					summaryText,
@@ -4418,28 +4441,36 @@ export class AgentSession {
 				summaryEntry = this.sessionManager.getEntry(summaryId) as BranchSummaryEntry;
 
 				// Attach label to the summary entry
+				// 为摘要条目添加标签
 				if (label) {
 					this.sessionManager.appendLabelChange(summaryId, label);
 				}
 			} else if (newLeafId === null) {
 				// No summary, navigating to root - reset leaf
+				// 无摘要，正在导航至根节点 - 重置叶节点
 				this.sessionManager.resetLeaf();
 			} else {
 				// No summary, navigating to non-root
+				// 无摘要，正在导航至非根路径
 				this.sessionManager.branch(newLeafId);
 			}
 
 			// Attach label to target entry when not summarizing (no summary entry to label)
+			// 在不进行汇总时，将标签附加到目标条目上（此时没有可供附加标签的汇总条目）
 			if (label && !summaryText) {
+				// 有 label 但没生成摘要 → 标签打到 targetId 上（没有 summary 条目可挂）。
 				this.sessionManager.appendLabelChange(targetId, label);
 			}
 
-			// Update finalized context from the canonical session projection. 根据规范会话投影更新已定稿的上下文。
-			this._refreshFinalizedContext();
+			// Update finalized context from the canonical session projection. 
+			// 根据规范会话投影更新已定稿的上下文。重建上下文 + 恢复工具
+			this._refreshFinalizedContext(); // 按新 leaf 重建投影，刷新 agent.state.messages + _entryIdsByMessage
 			this._restoreToolsFromTranscript(); // 从会话记录里恢复"当前激活工具集"
 
 			// The selected context is installed; session_tree handlers may now prompt or navigate again.
 			// 所选上下文已安装；session_tree 处理程序现在可以再次发起提示或执行导航。
+			// 先清掉 abortController（摘要窗口已关闭），再发 session_tree 
+			// 通知扩展"导航完成"——此时扩展可以再 prompt 甚至再次导航（所以 finally 里有 === abortController 的所有权检查，防止误删新导航的控制器）。
 			this._branchSummaryAbortController = undefined;
 			await this._extensionRunner.emit({
 				type: "session_tree",

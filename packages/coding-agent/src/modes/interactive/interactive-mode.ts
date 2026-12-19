@@ -676,6 +676,7 @@ export class InteractiveMode {
 	private retryEscapeHandler?: () => void;
 
 	// Messages queued while compaction is running
+	// 在压缩（compaction）运行期间进入队列的消息，UI暂存，会话层暂时不接收
 	private compactionQueuedMessages: CompactionQueuedMessage[] = [];
 
 	// Shutdown state
@@ -1274,22 +1275,28 @@ export class InteractiveMode {
 		await this.rebindCurrentSession();
 
 		// Render initial messages AFTER showing loaded resources
+		// 在显示已加载资源之后，渲染初始消息
 		this.renderInitialMessages();
 
 		// Set up git branch watcher (uses provider instead of footer)
+		// 设置 Git 分支监视器（使用 provider，而非 footer）
 		this.footerDataProvider.onBranchChange(() => {
 			this.ui.requestRender();
 		});
 
 		// Initialize available provider count for footer display
+		// 初始化可用提供方数量，用于页脚显示
 		await this.updateAvailableProviderCount();
 
 		// Flush the completed startup state before loading the remaining syntax grammars.
+		// 在加载剩余的语法规则之前，先将已完成的启动状态进行刷新。
 		this.ui.renderNow();
 		// The Pi to Radius morph plays once. It needs fullscreen mode, so other modes leave it for a later start.
+		// “圆周率转半径”的变形动画仅播放一次。该动画需要全屏模式，因此在其他模式下，它将推迟至后续启动。
 		if (RADIUS_INTRO_ENABLED && !this.settingsManager.getRadiusIntroShown() && this.playRadius()) {
 			this.settingsManager.setRadiusIntroShown();
 		}
+		// 首屏用常用语言快速渲染，剩余语法包后台加载完后 invalidate + 重绘，让冷门语言的代码块补上色
 		void loadAllHighlightLanguages().then(() => {
 			if (!this.isInitialized) return;
 			this.ui.invalidate();
@@ -1313,6 +1320,9 @@ export class InteractiveMode {
 	/**
 	 * Run the interactive mode. This is the main entry point.
 	 * Initializes the UI, shows warnings, processes initial messages, and starts the interactive loop.
+	 * 
+	 * 运行交互模式。这是主要入口点。 
+     * 初始化用户界面 (UI)，显示警告，处理初始消息，并启动交互循环。
 	 */
 	async run(): Promise<void> {
 		await this.init();
@@ -2200,9 +2210,14 @@ export class InteractiveMode {
 	/**
 	 * Initialize the extension system with TUI-based UI context.
 	 * 使用基于 TUI 的界面上下文初始化扩展系统。
+	 * 把 TUI 特有的上下文（UI 操作接口、命令动作、各类回调）交给扩展运行器，让扩展能操作界面、触发会话命令
 	 */
 	private async bindCurrentSessionExtensions(): Promise<void> {
 		const uiContext = this.createExtensionUIContext();
+		/**
+		 * uiContext 是扩展操作 UI 的接口（显示组件、对话框、状态栏等），
+		 * mode: "tui" 告诉扩展当前是终端 UI 模式（区别于 print/SDK 模式——扩展可据此决定是否注册 UI 相关能力）。
+		 */
 		await this.session.bindExtensions({
 			uiContext,
 			mode: "tui",
@@ -2241,13 +2256,17 @@ export class InteractiveMode {
 					if (result.cancelled) {
 						return { cancelled: true };
 					}
-
+					// 清屏
 					this.chatContainer.clear();
+					// 历史会话记录进行全量重绘
 					this.renderInitialMessages();
+					// 跳到某条历史 user 消息后，那条消息的文字出现在输入框里，用户可以直接编辑重发(前提是输入框是空的)
 					if (result.editorText && !this.editor.getText().trim()) {
 						this.editor.setText(result.editorText);
 					}
 					this.showStatus("Navigated to selected point");
+					// 导航后检查是否有待处理的压缩任务（比如自动压缩阈值在旧分支上已触发、或导航改变了 token 统计需要重新评估）。
+					// void 表示不 await——后台跑，不阻塞 UI。willRetry: false 表示这次 flush 失败不自动重试。
 					void this.flushCompactionQueue({ willRetry: false });
 					return { cancelled: false };
 				},
@@ -2268,13 +2287,17 @@ export class InteractiveMode {
 				this.showExtensionError(error.extensionPath, error.error, error.stack);
 			},
 		});
-
+		// 注册主题
 		setRegisteredThemes(this.session.resourceLoader.getThemes().themes);
+		// 设置自动补全
 		this.setupAutocompleteProvider();
 
+		// 设置扩展快捷键
 		const extensionRunner = this.session.extensionRunner;
 		this.setupExtensionShortcuts(extensionRunner);
+		// 展示已加载资源
 		this.showLoadedResources({ force: false, showDiagnosticsWhenQuiet: true });
+		// 启动通知
 		this.showStartupNoticesIfNeeded();
 	}
 
@@ -2335,27 +2358,36 @@ export class InteractiveMode {
 	private async rebindCurrentSession(options: { renderBeforeBind?: boolean } = {}): Promise<void> {
 		const session = this.session;
 
-		this.unsubscribe?.();
+		this.unsubscribe?.(); // 取消对旧 agent 事件的订阅
 		this.unsubscribe = undefined;
-		this.programStatus.reset();
-		this.programResume?.report();
-		this.applyRuntimeSettings();
+		this.programStatus.reset();  // 重置 program 状态显示  
+		this.programResume?.report(); // 上报 program resume（若有 token）
+		this.applyRuntimeSettings(); // 应用运行时设置（主题、终端能力等）
 
 		if (options.renderBeforeBind) {
+			// 先把新会话已有内容渲染出来，再开始听新事件——避免"事件先到、初始状态还没画"的竞态。
 			this.renderCurrentSessionState();
 			this.subscribeToAgent();
 		}
-
+		// 加载/初始化当前会话的扩展（session_start 等事件在这里发出）——这是 await 点，扩展初始化是异步的。
 		await this.bindCurrentSessionExtensions();
 
+		/**
+		 * await 期间会话可能又被换掉（比如扩展在 session_start 里调了 newSession/switchSession）。
+		 * 如果 this.session 已经不是当初那个对象，说明这次绑定针对的是旧会话，直接 return，后续订阅和刷新交给新会话自己的 rebind 流程做。
+		 */
 		if (this.session !== session) {
 			return;
 		}
 
 		if (!options.renderBeforeBind) {
+			// 挂接 agent 的事件监听（message_start/agent_end/queue_update 等 → UI 更新）。
 			this.subscribeToAgent();
 		}
-
+		/**
+		 * 绑定完成后把依赖会话状态的 UI 元素全部刷新一遍——provider 计数是异步的（要探测凭证/配置），
+		 * 所以 await；边框色和标题是同步的纯 UI 更新。
+		 */
 		await this.updateAvailableProviderCount();
 		this.updateEditorBorderColor();
 		this.updateTerminalTitle();
@@ -4301,6 +4333,9 @@ export class InteractiveMode {
 		const renderedPendingTools = new Map<string, ToolExecutionComponent>();
 		// Cache misses are not persisted, unlike successful cache-warming usage.
 		// Re-derive them and inject them after the assistant messages that paid for them.
+
+		// 缓存未命中（cache miss）的情况不会被持久化存储，这与成功的缓存预热操作不同。
+		// 需要重新推导出这些内容，并将它们插入到促成其生成的助手消息之后。
 		const cacheMisses = this.settingsManager.getNotices().cacheMisses
 			? collectCacheMisses(this.sessionManager.getEntries(), this.session.modelRuntime)
 			: new Map<AssistantMessage, CacheMiss>();
@@ -4309,7 +4344,15 @@ export class InteractiveMode {
 			this.footer.invalidate();
 			this.updateEditorBorderColor();
 		}
-
+		/**
+		 * [  
+				{ role: "user", content: "继续" },                              // ① AgentMessage  
+				{ role: "assistant", content: [...] },                          // ① AgentMessage  
+				{ type: "custom", id: "e5", customType: "web-search", ... },    // ② CustomEntry  
+				{ type: "compaction_cost", kind: "compaction", usage: {...} },  // ③ Notice  
+				{ type: "usage", kind: "cache_warm", ... },                     // ② UsageEntry  
+			];
+					*/
 		for (const item of items) {
 			if (isCustomSessionEntry(item)) {
 				this.addCustomEntryToChat(item);
@@ -4334,6 +4377,11 @@ export class InteractiveMode {
 				});
 				// Render tool call components
 				for (const content of message.content) {
+					/**
+					 * assistant 消息的 content 是数组，逐块处理：文本/思考块直接渲染，
+					 * toolCall 块创建 ToolExecutionComponent 并以 toolCall.id 为 key 存进 renderedPendingTools——此时工具还没结果，
+					 * 组件处于 pending 状态。
+					 */
 					if (content.type === "toolCall") {
 						const component = new ToolExecutionComponent(
 							content.name,
@@ -4374,6 +4422,10 @@ export class InteractiveMode {
 				}
 			} else if (message.role === "toolResult") {
 				// Match tool results to pending tool components
+				/**
+				 * toolResult 不产生新组件——按 toolCallId 找到前面 pending 的工具组件，把结果填进去（▸ read sort.ts → ✓）。
+				 * 这就是"配对"：assistant 的 toolCall 和后续 toolResult 在 UI 上合并成一个工具执行块。
+				 */
 				const component = renderedPendingTools.get(message.toolCallId);
 				if (component) {
 					component.updateResult(message);
@@ -4381,6 +4433,7 @@ export class InteractiveMode {
 				}
 			} else {
 				// All other messages use standard rendering
+				// 所有其他消息均采用标准渲染方式
 				const meta = messageMeta?.get(message);
 				this.addMessageToChat(message, {
 					...options,
@@ -4389,7 +4442,10 @@ export class InteractiveMode {
 				});
 			}
 		}
-
+		/**
+		 * 遍历完还有没配对的 toolCall（比如会话在工具调用后中断、toolResult 缺失）——把它们转存到 this.pendingTools，
+		 * 等后续流式恢复时结果回来再填，避免组件永远卡在 pending。
+		 */
 		for (const [toolCallId, component] of renderedPendingTools) {
 			this.pendingTools.set(toolCallId, component);
 		}
@@ -4398,6 +4454,7 @@ export class InteractiveMode {
 
 	/**
 	 * Render session entries to chat. Used for initial load and rebuild after compaction.
+	 * 将会话条目渲染至聊天界面。用于初始加载以及压缩后的重建。
 	 * @param entries Compaction-aware session entries to render
 	 * @param options.updateFooter Update footer state
 	 * @param options.populateHistory Add user messages to editor history
@@ -4407,7 +4464,9 @@ export class InteractiveMode {
 		options: { updateFooter?: boolean; populateHistory?: boolean } = {},
 	): void {
 		// Selection coordinates point into the transcript being replaced (#9311).
+		// 选区坐标指向正被替换的转录文本 (#9311)。
 		if (this.renderer instanceof TuiAltScreen) this.renderer.resetTextSelection();
+
 		const messageMeta = new Map<AgentMessage, { id: string; timestamp: string }>();
 		const items = entries.flatMap((entry): RenderSessionItem[] => {
 			if (entry.type === "custom" || (entry.type === "usage" && entry.kind === "cache_warm")) {
@@ -4517,7 +4576,7 @@ export class InteractiveMode {
 		this.chatContainer.addChild(new Spacer(1));
 		this.chatContainer.addChild(new ThemedText(() => theme.fg("warning", `${label}: ${reBilled}`), 1, 0));
 	}
-
+	// 是把当前会话历史全量渲染到聊天区的方法
 	renderInitialMessages(): void {
 		const entries = this.sessionManager.buildContextEntries();
 		this.renderSessionEntries(entries, {
@@ -4527,6 +4586,7 @@ export class InteractiveMode {
 		this.renderProjectTrustWarningIfNeeded();
 
 		// Show compaction info if session was compacted
+		// 如果会话经过了压缩，则显示压缩信息(新会话都是0)
 		const allEntries = this.sessionManager.getEntries();
 		const compactionCount = allEntries.filter((e) => e.type === "compaction").length;
 		if (compactionCount > 0) {
@@ -4536,10 +4596,14 @@ export class InteractiveMode {
 	}
 
 	private renderProjectTrustWarningIfNeeded(): void {
+		// 已信任 或 没有需要信任的资源
 		if (this.settingsManager.isProjectTrusted() || !hasTrustRequiringProjectResources(this.sessionManager.getCwd())) {
 			return;
 		}
-
+		/**
+		 * "项目" = 你运行 pi 的那个目录（cwd），"项目资源" = 该目录下 .pi/ 里的扩展/skills 等——因为它们随仓库分发、
+		 * 可能含不可信代码，所以需要用户显式 /trust 后才加载。
+		 */
 		if (this.chatContainer.children.length > 0) {
 			this.chatContainer.addChild(new Spacer(1));
 		}
@@ -4598,6 +4662,9 @@ export class InteractiveMode {
 	 * Gracefully shutdown the agent.
 	 * Stops the TUI before emitting shutdown events so extension UI cleanup cannot
 	 * repaint the final frame while the process is exiting.
+	 * 
+	 * 优雅地关闭代理（agent）。 
+     * 在发出关闭事件之前停止 TUI，从而确保扩展 UI 的清理逻辑不会在进程退出过程中重绘最终画面。
 	 */
 	private isShuttingDown = false;
 	private terminalLost = false;
@@ -5051,6 +5118,9 @@ export class InteractiveMode {
 	/**
 	 * Clear all queued messages and return their contents.
 	 * Clears both session queue and compaction queue.
+	 * 
+	 * 清除所有排队的消息，并返回其内容。 
+     * 同时清除会话队列和压缩队列。
 	 */
 	private clearAllQueues(): { steering: string[]; followUp: string[] } {
 		const { steering, followUp } = this.session.clearQueue();
@@ -5066,16 +5136,18 @@ export class InteractiveMode {
 			followUp: [...followUp, ...compactionFollowUp],
 		};
 	}
-
+	// 重建"待处理区"显示内容:它是"待处理区"的全量重绘——clear → bash 组件 → 合并队列逐条渲染 → 编辑提示
 	private updatePendingMessagesDisplay(): void {
-		this.pendingMessagesContainer.clear();
+		this.pendingMessagesContainer.clear(); //位于聊天区和编辑器之间，专门展示"已提交但还没进入对话"的待处理内容
 		// User bash output shown while the agent works lives here until it moves to the chat.
+		// Agent 工作期间产生的 Bash 输出会先显示在此处，随后会移至聊天区域。
 		for (const component of this.pendingBashComponents) {
 			this.pendingMessagesContainer.addChild(component);
 		}
 		const { steering: steeringMessages, followUp: followUpMessages } = this.getAllQueuedMessages();
 		if (steeringMessages.length > 0 || followUpMessages.length > 0) {
 			this.pendingMessagesContainer.addChild(new Spacer(1));
+			// 每条消息渲染成一行 dim 色截断文本，标注队列类型。
 			for (const message of steeringMessages) {
 				const text = theme.fg("dim", `Steering: ${message}`);
 				this.pendingMessagesContainer.addChild(new TruncatedText(text, 1, 0));
@@ -5085,6 +5157,7 @@ export class InteractiveMode {
 				this.pendingMessagesContainer.addChild(new TruncatedText(text, 1, 0));
 			}
 			const dequeueHint = this.getAppKeyDisplay("app.message.dequeue");
+			// 告诉用户按哪个键可以把队列消息倒回编辑器批量修改。
 			const hintText = theme.fg("dim", `↳ ${dequeueHint} to edit all queued messages`);
 			this.pendingMessagesContainer.addChild(new TruncatedText(hintText, 1, 0));
 		}

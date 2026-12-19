@@ -1045,25 +1045,30 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 	} else if (appMode === "interactive") {
 		announcePackageInstalls = false;
 		const interactiveMode = new InteractiveMode(runtime, {
-			migratedProviders,
-			startupDiagnostics,
+			migratedProviders, // 配置迁移过的 provider 列表——启动时检测到旧格式凭证/配置被迁移，要在 UI 里提示用户
+			startupDiagnostics, // 启动期收集的诊断信息（配置警告、provider 问题、模型 fallback 等）
 			// A fallback to another model is already in startupDiagnostics.
 			modelFallbackMessage: session.model ? undefined : modelFallbackMessage,
-			autoTrustOnReloadCwd,
-			initialMessage,
-			initialImages,
-			initialMessages: parsed.messages,
-			verbose: parsed.verbose,
-			tuiMode: parsed.tuiMode,
-			initialThemeSetting: parsed.useTheme,
-			programResumeToken,
-			programResumeFlags: parsed.resumeFlags,
+			autoTrustOnReloadCwd, // reload 场景下自动信任当前 cwd——/reload 重启时保留之前的信任决定，不再弹信任确认
+			initialMessage, // 启动后要自动发送的第一条消息
+			initialImages, // 随首条消息附带的图片
+			initialMessages: parsed.messages, // 多条初始消息（-m 可传多次），启动后按序发送
+			verbose: parsed.verbose, // -v 详细模式——显示更多调试/诊断输出
+			tuiMode: parsed.tuiMode, // TUI 渲染模式（如 fullscreen/inline），影响渲染器选择
+			initialThemeSetting: parsed.useTheme, // --theme 指定的初始主题
+			programResumeToken, // 程序级恢复令牌——进程被挂起/恢复（如升级重启）时恢复之前的状态
+			programResumeFlags: parsed.resumeFlags, // 恢复时附带的标志位
 		});
+		// benchmark = 只测启动不运行——init() 计时后立刻 stop() + dispose() + 打印耗时 + return，主循环 run() 从不执行。
 		if (startupBenchmark) {
 			await interactiveMode.init();
 			time("interactiveMode.init");
 			// Give the TUI's stdin handler a brief chance to consume terminal query replies
 			// (Kitty keyboard protocol, device attributes, cell size) before restoring the terminal.
+
+			// 在恢复终端状态之前，给 TUI 的标准输入（stdin）处理程序留出短暂时间，以便其读取终端查询的回复
+			//（包括 Kitty 键盘协议、设备属性、单元格尺寸等信息）。
+			// 这是 benchmark 模式退出前的"清管"等待——给终端查询回复 150ms 到达并被消费的时间，避免 stop() 后残留字节污染终端。
 			await new Promise((resolve) => setTimeout(resolve, 150));
 			interactiveMode.stop();
 			await runtime.dispose();

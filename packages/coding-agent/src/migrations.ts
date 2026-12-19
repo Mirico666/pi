@@ -15,7 +15,10 @@ const EXTENSIONS_DOC_URL = "https://github.com/earendil-works/pi/blob/main/packa
 
 /**
  * Migrate legacy oauth.json and settings.json apiKeys to auth.json.
+ * 将旧版 oauth.json 和 settings.json 中的 apiKeys 迁移至 auth.json。
  *
+ * auth.json = 现在的凭证库（API key + OAuth），oauth.json = 已废弃的旧 OAuth 存储，settings.json = 全局设置（旧版曾混存 apiKeys）
+ * ——这段代码就是把后两者里的凭证搬进 auth.json 的迁移逻辑。
  * @returns Array of provider names that were migrated
  */
 export function migrateAuthToAuthJson(): string[] {
@@ -253,6 +256,7 @@ function checkDeprecatedExtensionDirs(baseDir: string, label: string): string[] 
 
 /**
  * Run extension system migrations (commands→prompts) and collect warnings about deprecated directories.
+ * 执行扩展系统迁移（命令→提示词），并收集有关已弃用目录的警告信息。
  */
 function migrateExtensionSystem(cwd: string): string[] {
 	const agentDir = getAgentDir();

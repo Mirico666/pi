@@ -1829,6 +1829,10 @@ export class SessionManager {
 	 * Reset the leaf pointer to null (before any entries).
 	 * The next appendXXX() call will create a new root entry (parentId = null).
 	 * Use this when navigating to re-edit the first user message.
+	 * 
+	 * 将叶节点指针重置为 null（指向任何条目之前）。 
+     * 下一次调用 appendXXX() 时，将创建一个新的根条目（parentId = null）。 
+     * 在导航至第一条用户消息并对其进行重新编辑时，请使用此操作。
 	 */
 	resetLeaf(): void {
 		this.leafId = null;

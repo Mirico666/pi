@@ -323,7 +323,9 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 		return this.copyTextToClipboard(text);
 	}
 
-	/** Drop the text selection and multi-click history, e.g. before the host replaces the transcript. */
+	/** Drop the text selection and multi-click history, e.g. before the host replaces the transcript. 
+	 * 清除文本选中状态及多次点击记录，例如在主持人替换转录文本之前。
+	*/
 	resetTextSelection(): void {
 		this.clearTextSelection();
 		this.lastClick = undefined;

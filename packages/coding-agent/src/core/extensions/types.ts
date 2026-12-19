@@ -323,7 +323,9 @@ export interface ExtensionUIContext {
 	/** Set the current theme by name or Theme object. */
 	setTheme(theme: string | Theme): { success: boolean; error?: string };
 
-	/** Get current tool output expansion state. */
+	/** Get current tool output expansion state. 
+	 * 获取当前工具输出的展开状态。
+	*/
 	getToolsExpanded(): boolean;
 
 	/** Set tool output expansion state. */
@@ -2307,27 +2309,30 @@ export interface ExtensionContextActions {
 /**
  * Actions for ExtensionCommandContext (ctx.* in command handlers).
  * Only needed for interactive mode where extension commands are invokable.
+ * 
+ * 针对 ExtensionCommandContext 的操作（在命令处理程序中表现为 `ctx.*`）。 
+ * 仅在支持调用扩展命令的交互模式下需要。
  */
 export interface ExtensionCommandContextActions {
-	waitForIdle: () => Promise<void>;
-	newSession: (options?: {
+	waitForIdle: () => Promise<void>; // 等会话空闲  
+	newSession: (options?: { // 开新会话 /new
 		parentSession?: string;
 		setup?: (sessionManager: SessionManager) => Promise<void>;
 		withSession?: (ctx: ReplacedSessionContext) => Promise<void>;
 	}) => Promise<{ cancelled: boolean }>;
-	fork: (
+	fork: ( // 从某条目分叉 /fork
 		entryId: string,
 		options?: { position?: "before" | "at"; withSession?: (ctx: ReplacedSessionContext) => Promise<void> },
 	) => Promise<{ cancelled: boolean }>;
-	navigateTree: (
+	navigateTree: ( // 树内导航  /tree
 		targetId: string,
 		options?: { summarize?: boolean; customInstructions?: string; replaceInstructions?: boolean; label?: string },
 	) => Promise<{ cancelled: boolean }>;
-	switchSession: (
+	switchSession: ( // 切换会话文件 /resume
 		sessionPath: string,
 		options?: { withSession?: (ctx: ReplacedSessionContext) => Promise<void> },
 	) => Promise<{ cancelled: boolean }>;
-	reload: () => Promise<void>;
+	reload: () => Promise<void>; // 重载 /reload
 }
 
 /**
